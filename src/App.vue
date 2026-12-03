@@ -1,5 +1,6 @@
 <script setup>
 import { provide, ref, shallowRef } from 'vue'
+import { supabase } from '../utils/supabase'
 import CalificarTutoria from './components/CalificarTutoria.vue'
 import CambiarContrasena from './components/CambiarContrasena.vue'
 import CerrarSesion from './components/CerrarSesion.vue'
@@ -51,6 +52,7 @@ provide('navigateView', (viewKey) => {
 provide('currentViewKey', activeViewKey)
 provide('currentRole', currentRole)
 provide('setRole', (role) => { currentRole.value = role })
+provide('supabase', supabase)
 </script>
 
 <template>
