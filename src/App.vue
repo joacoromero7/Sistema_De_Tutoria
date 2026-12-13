@@ -1,5 +1,10 @@
 <script setup>
+<<<<<<< HEAD
 import { onMounted, onUnmounted, provide, ref, shallowRef } from 'vue'
+=======
+import { provide, ref, shallowRef } from 'vue'
+import { supabase } from '../utils/supabase'
+>>>>>>> a7f0545865a2466a43bf3a0fff60cbcde5332ca9
 import CalificarTutoria from './components/CalificarTutoria.vue'
 import CambiarContrasena from './components/CambiarContrasena.vue'
 import CerrarSesion from './components/CerrarSesion.vue'
@@ -57,6 +62,7 @@ provide('navigateView', (viewKey) => {
 })
 provide('currentViewKey', activeViewKey)
 provide('currentRole', currentRole)
+<<<<<<< HEAD
 provide('currentUser', currentUser)
 
 let authSubscription
@@ -79,6 +85,10 @@ onMounted(() => {
   authSubscription = data.subscription
 })
 onUnmounted(() => authSubscription?.unsubscribe())
+=======
+provide('setRole', (role) => { currentRole.value = role })
+provide('supabase', supabase)
+>>>>>>> a7f0545865a2466a43bf3a0fff60cbcde5332ca9
 </script>
 
 <template>
