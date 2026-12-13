@@ -12,11 +12,18 @@ const props = defineProps({
 const navigateView = inject('navigateView', () => {})
 const currentViewKey = inject('currentViewKey', ref('inicio'))
 const currentRole = inject('currentRole', ref(props.role))
+const currentUser = inject('currentUser', ref(null))
+const displayName = computed(() => {
+  const metadata = currentUser.value?.user_metadata ?? {}
+  const fullName = [metadata.first_name, metadata.last_name].filter(Boolean).join(' ')
+  return fullName || currentUser.value?.email || props.user
+})
 
 const navigation = [
   { title: 'General', items: [
     { key: 'inicio', label: 'Inicio', icon: '⌂' },
     { key: 'cursos', label: 'Cursos', icon: '▤' },
+    { key: 'horarios', label: 'Horarios de tutoría', icon: '◷' },
     { key: 'mis-tutorias', label: 'Mis tutorías', icon: '◷' },
     { key: 'notificaciones', label: 'Notificaciones', icon: '♧' },
   ] },
@@ -36,6 +43,7 @@ const navigation = [
 const visibleNavigation = computed(() => currentRole.value === 'Estudiante'
   ? [{ title: 'Mi espacio', items: [
       { key: 'inicio', label: 'Inicio', icon: '⌂' },
+      { key: 'horarios', label: 'Horarios disponibles', icon: '◷' },
       { key: 'mis-tutorias', label: 'Mis tutorías citadas', icon: '◷' },
       { key: 'notificaciones', label: 'Notificaciones', icon: '🔔' },
     ] }, { title: 'Mi cuenta', items: [{ key: 'perfil', label: 'Mi perfil', icon: '◉' }] }]
@@ -46,7 +54,7 @@ const visibleNavigation = computed(() => currentRole.value === 'Estudiante'
   <div class="app-shell">
     <header class="topbar">
       <button class="brand" type="button" @click="navigateView('inicio')">{{ title }}</button>
-      <div class="account"><div class="account-copy"><span>{{ currentRole === 'Estudiante' ? 'Juan Pérez' : user }}</span><small>{{ currentRole }}</small></div><button class="icon-btn notification-button" type="button" aria-label="Ver notificaciones" @click="navigateView('notificaciones')"><span aria-hidden="true">🔔</span></button><button class="avatar" type="button" aria-label="Ver perfil" @click="navigateView('perfil')"><span aria-hidden="true">{{ currentRole === 'Estudiante' ? 'JP' : 'MB' }}</span></button></div>
+      <div v-if="currentUser" class="account"><div class="account-copy"><span>{{ displayName }}</span><small>{{ currentRole }}</small></div><button class="icon-btn notification-button" type="button" aria-label="Ver notificaciones" @click="navigateView('notificaciones')"><span aria-hidden="true">🔔</span></button><button class="avatar" type="button" aria-label="Ver perfil" @click="navigateView('perfil')"><span aria-hidden="true">{{ displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase() }}</span></button></div>
     </header>
     <nav v-if="!showSidebar" class="public-nav" aria-label="Navegación de acceso"><button type="button" @click="navigateView('inicio')">Inicio</button><button type="button" @click="navigateView('inicio-sesion')">Iniciar sesión</button><button class="public-primary" type="button" @click="navigateView('registrarse')">Crear cuenta</button></nav>
     <div class="workspace" :class="{ 'workspace-public': !showSidebar }">

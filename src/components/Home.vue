@@ -1,12 +1,36 @@
 <script setup>
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
 import SistemaLayout from './SistemaLayout.vue'
+
 const navigateView = inject('navigateView', () => {})
 const currentRole = inject('currentRole', 'Profesor/a')
+const currentUser = inject('currentUser', null)
+const greetingName = computed(() => {
+  const metadata = currentUser?.value?.user_metadata ?? {}
+  return metadata.first_name || currentUser?.value?.email?.split('@')[0] || 'bienvenido/a'
+})
 </script>
 
 <template>
-  <SistemaLayout breadcrumb="Inicio"><section class="panel"><template v-if="currentRole === 'Estudiante'"><span class="eyebrow">Mi agenda académica</span><h1>Hola, Juan</h1><p class="muted">Estas son las tutorías a las que estás citado.</p><div class="student-summary"><div class="summary-icon">◷</div><div><strong>2 tutorías próximas</strong><span>Matemática y Física</span></div></div><div class="grid grid-2 student-cards"><article class="card"><div class="card-head"></div><div class="card-body"><span class="card-kicker">Matemática</span><h3>Miércoles · 7:30 a 8:20</h3><p>Aula 4 · María Becerra</p><button class="btn primary" @click="navigateView('mis-tutorias')">Ver mis tutorías</button></div></article><article class="card"><div class="card-head red"></div><div class="card-body"><span class="card-kicker">Física</span><h3>Viernes · 12:30 a 13:20</h3><p>Aula 2 · Joaquín Pérez</p><button class="btn soft" @click="navigateView('mis-tutorias')">Ver mis tutorías</button></div></article></div></template><template v-else><h1>Bienvenido/a al Sistema de Tutorías</h1><p class="muted">Accedé rápidamente a tus cursos, tutorías y notificaciones.</p><div class="grid grid-3"><article class="card"><div class="card-head"></div><div class="card-body"><h3>Cursos</h3><p>Consultá materias y espacios curriculares.</p><button class="btn primary" @click="navigateView('cursos')">Ver cursos</button></div></article><article class="card"><div class="card-head red"></div><div class="card-body"><h3>Mis tutorías</h3><p>Revisá reservas y estados.</p><button class="btn soft" @click="navigateView('mis-tutorias')">Ver tutorías</button></div></article><article class="card"><div class="card-body"><h3>Próximas actividades</h3><p>Revisá avisos y novedades del sistema.</p><button class="btn success" @click="navigateView('notificaciones')">Ver notificaciones</button></div></article></div></template></section></SistemaLayout>
+  <SistemaLayout breadcrumb="Inicio">
+    <section class="panel">
+      <h1>Hola, {{ greetingName }}</h1>
+      <p class="muted">Los horarios se consultan desde la base compartida de Supabase.</p>
+      <div class="grid grid-3">
+        <article class="card">
+          <div class="card-head"></div>
+          <div class="card-body"><h3>Horarios de tutoría</h3><p>Consultá por materia y curso, o filtrá por día.</p><button class="btn primary" @click="navigateView('horarios')">Ver horarios</button></div>
+        </article>
+        <article class="card">
+          <div class="card-head red"></div>
+          <div class="card-body"><h3>{{ currentRole === 'Estudiante' ? 'Mis tutorías' : 'Cursos' }}</h3><p>{{ currentRole === 'Estudiante' ? 'Revisá tus tutorías citadas.' : 'Consultá los espacios curriculares.' }}</p><button class="btn soft" @click="navigateView(currentRole === 'Estudiante' ? 'mis-tutorias' : 'cursos')">{{ currentRole === 'Estudiante' ? 'Ver mis tutorías' : 'Ver cursos' }}</button></div>
+        </article>
+        <article class="card">
+          <div class="card-body"><h3>Cuenta</h3><p>Actualizá tus datos y preferencias de acceso.</p><button class="btn" @click="navigateView('perfil')">Ver perfil</button></div>
+        </article>
+      </div>
+    </section>
+  </SistemaLayout>
 </template>
 
-<style scoped>.eyebrow{color:#315fce;font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.student-summary{display:flex;align-items:center;gap:12px;width:max-content;margin:22px 0;padding:13px 17px;border:1px solid #dce7ff;border-radius:14px;background:#f0f4ff;color:#315fce}.student-summary strong,.student-summary span{display:block}.student-summary span{color:#718096;font-size:.85rem}.summary-icon{font-size:1.4rem}.card-kicker{color:#315fce;font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em}.student-cards .card{min-height:235px}</style>
+<style scoped>.panel h1{margin-bottom:8px}.grid{margin-top:24px}</style>
