@@ -12,6 +12,7 @@ const props = defineProps({
 const navigateView = inject('navigateView', () => {})
 const currentViewKey = inject('currentViewKey', ref('inicio'))
 const currentRole = inject('currentRole', ref(props.role))
+const currentRoleKey = inject('currentRoleKey', ref(''))
 const currentUser = inject('currentUser', ref(null))
 const displayName = computed(() => {
   const metadata = currentUser.value?.user_metadata ?? {}
@@ -19,44 +20,34 @@ const displayName = computed(() => {
   return fullName || currentUser.value?.email || props.user
 })
 
-const navigation = [
-  { title: 'General', items: [
+const visibleNavigation = computed(() => {
+  const items = [
     { key: 'inicio', label: 'Inicio', icon: '⌂' },
-    { key: 'cursos', label: 'Cursos', icon: '▤' },
-    { key: 'horarios', label: 'Horarios de tutoría', icon: '◷' },
-    { key: 'mis-tutorias', label: 'Mis tutorías', icon: '◷' },
-    { key: 'notificaciones', label: 'Notificaciones', icon: '♧' },
-  ] },
-  { title: 'Tutorías', items: [
-    { key: 'detalle-curso', label: 'Detalle de curso', icon: '▧' },
-    { key: 'detalle-tutoria', label: 'Detalle de tutoría', icon: '▣' },
-    { key: 'reservar-tutoria', label: 'Reservar tutoría', icon: '+' },
-    { key: 'calificar-tutoria', label: 'Calificar tutoría', icon: '☆' },
-  ] },
-  { title: 'Mi cuenta', items: [
-    { key: 'perfil', label: 'Mi perfil', icon: '◉' },
-    { key: 'editar-perfil', label: 'Editar perfil', icon: '✎' },
-    { key: 'cambiar-contrasena', label: 'Cambiar contraseña', icon: '⌑' },
-  ] },
-]
-
-const visibleNavigation = computed(() => currentRole.value === 'Estudiante'
-  ? [{ title: 'Mi espacio', items: [
-      { key: 'inicio', label: 'Inicio', icon: '⌂' },
-      { key: 'horarios', label: 'Horarios disponibles', icon: '◷' },
-      { key: 'mis-tutorias', label: 'Mis tutorías citadas', icon: '◷' },
-      { key: 'notificaciones', label: 'Notificaciones', icon: '🔔' },
-    ] }, { title: 'Mi cuenta', items: [{ key: 'perfil', label: 'Mi perfil', icon: '◉' }] }]
-  : navigation)
+    { key: 'tutorias', label: 'Tutorías', icon: '◷' },
+  ]
+  if (['preceptor', 'coordinator', 'director', 'admin'].includes(currentRoleKey.value)) {
+    items.push({ key: 'asistencias', label: 'Asistencias y faltas', icon: '✓' })
+  }
+  if (currentRoleKey.value === 'admin') {
+    items.push({ key: 'catalogos', label: 'Administración', icon: '▤' })
+  }
+  return [
+    { title: 'Sistema', items },
+    { title: 'Mi cuenta', items: [
+      { key: 'perfil', label: 'Mi perfil', icon: '◉' },
+      { key: 'cambiar-contrasena', label: 'Cambiar contraseña', icon: '⌑' },
+    ] },
+  ]
+})
 </script>
 
 <template>
   <div class="app-shell">
     <header class="topbar">
       <button class="brand" type="button" @click="navigateView('inicio')">{{ title }}</button>
-      <div v-if="currentUser" class="account"><div class="account-copy"><span>{{ displayName }}</span><small>{{ currentRole }}</small></div><button class="icon-btn notification-button" type="button" aria-label="Ver notificaciones" @click="navigateView('notificaciones')"><span aria-hidden="true">🔔</span></button><button class="avatar" type="button" aria-label="Ver perfil" @click="navigateView('perfil')"><span aria-hidden="true">{{ displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase() }}</span></button></div>
+      <div v-if="currentUser" class="account"><div class="account-copy"><span>{{ displayName }}</span><small>{{ currentRole }}</small></div><button class="avatar" type="button" aria-label="Ver perfil" @click="navigateView('perfil')"><span aria-hidden="true">{{ displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase() }}</span></button></div>
     </header>
-    <nav v-if="!showSidebar" class="public-nav" aria-label="Navegación de acceso"><button type="button" @click="navigateView('inicio')">Inicio</button><button type="button" @click="navigateView('inicio-sesion')">Iniciar sesión</button><button class="public-primary" type="button" @click="navigateView('registrarse')">Crear cuenta</button></nav>
+    <nav v-if="!showSidebar && !currentUser" class="public-nav" aria-label="Navegación de acceso"><button type="button" @click="navigateView('inicio-sesion')">Iniciar sesión</button><button class="public-primary" type="button" @click="navigateView('registrarse')">Crear cuenta docente</button></nav>
     <div class="workspace" :class="{ 'workspace-public': !showSidebar }">
       <aside v-if="showSidebar" class="sidebar" aria-label="Menú principal">
         <div v-for="section in visibleNavigation" :key="section.title" class="nav-section"><h2>{{ section.title }}</h2><button v-for="item in section.items" :key="item.key" class="nav-item" :class="{ active: currentViewKey === item.key }" type="button" :aria-current="currentViewKey === item.key ? 'page' : undefined" @click="navigateView(item.key)"><span class="nav-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></button></div>

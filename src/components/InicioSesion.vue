@@ -34,6 +34,7 @@ async function login() {
     <section class="panel auth">
       <h1>Iniciar sesión</h1>
       <p class="muted">Ingresá con tu cuenta de Supabase.</p>
+      <p v-if="!supabase" class="notice warning" role="alert">{{ supabaseConfigurationError }}</p>
       <form class="form" @submit.prevent="login">
         <label>Correo electrónico<input v-model="email" type="email" autocomplete="email" placeholder="nombre@escuela.edu.ar" required /></label>
         <label>Contraseña<input v-model="password" type="password" autocomplete="current-password" placeholder="••••••••" required /></label>

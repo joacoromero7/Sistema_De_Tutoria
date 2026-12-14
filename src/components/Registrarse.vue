@@ -8,7 +8,6 @@ const firstName = ref('')
 const lastName = ref('')
 const email = ref('')
 const password = ref('')
-const role = ref('Profesor/a')
 const message = ref('')
 const loading = ref(false)
 const registered = ref(false)
@@ -26,7 +25,7 @@ async function register() {
     const { data, error } = await supabase.auth.signUp({
       email: email.value.trim(),
       password: password.value,
-      options: { data: { first_name: firstName.value.trim(), last_name: lastName.value.trim(), role: role.value } },
+      options: { data: { first_name: firstName.value.trim(), last_name: lastName.value.trim() } },
     })
     if (error) throw error
     registered.value = true
@@ -43,7 +42,8 @@ async function register() {
   <SistemaLayout :show-sidebar="false">
     <section class="panel auth">
       <h1>Registrarse</h1>
-      <p class="muted">Creá una cuenta para gestionar tutorías.</p>
+      <p class="muted">El autorregistro está disponible para docentes. Coordinación y administración asignan los demás roles.</p>
+      <p v-if="!supabase" class="notice warning" role="alert">{{ supabaseConfigurationError }}</p>
       <form class="form" @submit.prevent="register">
         <div class="form-row">
           <label>Nombre<input v-model="firstName" autocomplete="given-name" required /></label>
@@ -51,7 +51,6 @@ async function register() {
         </div>
         <label>Correo electrónico<input v-model="email" type="email" autocomplete="email" required /></label>
         <label>Contraseña<input v-model="password" type="password" autocomplete="new-password" minlength="8" required /></label>
-        <label>Rol<select v-model="role"><option>Profesor/a</option><option>Preceptor/a</option><option>Coordinador/a</option><option>Secretario/a</option><option>Director/a</option><option>Estudiante</option></select></label>
         <button class="btn primary" :disabled="loading">{{ loading ? 'Creando cuenta…' : 'Crear cuenta' }}</button>
         <p v-if="message" class="notice warning" role="alert">{{ message }}</p>
         <div v-if="registered" class="notice" role="status">
