@@ -21,6 +21,7 @@ const rolesEditables = [
   { value: 'preceptor', label: 'Preceptor/a' },
   { value: 'coordinator', label: 'Coordinador/a' },
   { value: 'director', label: 'Director/a' },
+  { value: 'admin', label: 'Administración' },
 ]
 
 const nuevaMateria = ref('')
@@ -307,18 +308,15 @@ onMounted(() => { void cargarCatalogos() })
 
       <section class="catalog-section">
         <h2>Asignación de roles</h2>
-        <p class="muted">El rol de Administración inicial se habilita desde Supabase. Desde aquí se pueden asignar docentes y Coordinación.</p>
+        <p class="muted">La primera cuenta de Administración se habilita desde Supabase. Después, podés cambiar el rol de cualquier perfil las veces que necesites.</p>
         <p v-if="!cargando && !perfiles.length" class="empty-state">No hay perfiles. Los perfiles docentes se crean al registrarse.</p>
         <div v-for="perfil in perfiles" :key="perfil.id" class="edit-row role-row">
           <span>{{ nombrePerfil(perfil) }}</span>
-          <span v-if="perfil.role === 'admin'" class="status">Administración</span>
-          <template v-else>
-            <span class="muted">{{ etiquetaRol(perfil.role) }}</span>
-            <select :value="cambiosRol[perfil.id] || perfil.role" @change="cambiarRol(perfil.id, $event.target.value)">
-              <option v-for="rol in rolesEditables" :key="rol.value" :value="rol.value">{{ rol.label }}</option>
-            </select>
-            <button class="btn" :disabled="Boolean(guardando) || !cambiosRol[perfil.id] || cambiosRol[perfil.id] === perfil.role" @click="guardarRol(perfil)">Guardar rol</button>
-          </template>
+          <span class="muted">{{ etiquetaRol(perfil.role) }}</span>
+          <select :value="cambiosRol[perfil.id] || perfil.role" @change="cambiarRol(perfil.id, $event.target.value)">
+            <option v-for="rol in rolesEditables" :key="rol.value" :value="rol.value">{{ rol.label }}</option>
+          </select>
+          <button class="btn" :disabled="Boolean(guardando) || !cambiosRol[perfil.id] || cambiosRol[perfil.id] === perfil.role" @click="guardarRol(perfil)">Guardar rol</button>
         </div>
       </section>
     </section>
