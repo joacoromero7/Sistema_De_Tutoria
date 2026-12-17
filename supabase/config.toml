@@ -1,0 +1,4 @@
+project_id = "sistema-de-tutoria"
+
+[functions.send-tutoria-emails]
+verify_jwt = true

@@ -32,7 +32,6 @@ async function sendRecovery() {
   <SistemaLayout :show-sidebar="false">
     <section class="panel auth">
       <h1>Recuperar contraseña</h1>
-      <p class="muted">Te enviaremos un enlace para recuperar el acceso.</p>
       <form class="form" @submit.prevent="sendRecovery">
         <label>Correo electrónico<input v-model="email" type="email" autocomplete="email" placeholder="nombre@escuela.edu.ar" required /></label>
         <button class="btn primary" :disabled="loading">{{ loading ? 'Enviando…' : 'Enviar enlace' }}</button>

@@ -42,7 +42,6 @@ async function register() {
   <SistemaLayout :show-sidebar="false">
     <section class="panel auth">
       <h1>Registrarse</h1>
-      <p class="muted">El autorregistro está disponible para docentes. Coordinación y administración asignan los demás roles.</p>
       <p v-if="!supabase" class="notice warning" role="alert">{{ supabaseConfigurationError }}</p>
       <form class="form" @submit.prevent="register">
         <div class="form-row">

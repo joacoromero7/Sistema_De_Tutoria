@@ -11,10 +11,15 @@ async function closeSession() {
   error.value = ''
   if (!supabase) { error.value = supabaseConfigurationError; return }
   loading.value = true
-  const { error: signOutError } = await supabase.auth.signOut()
-  loading.value = false
-  if (signOutError) error.value = signOutError.message
-  else navigateView('inicio-sesion')
+  try {
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (signOutError) throw signOutError
+    navigateView('inicio-sesion')
+  } catch (cause) {
+    error.value = cause?.message || 'No se pudo cerrar la sesión.'
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 

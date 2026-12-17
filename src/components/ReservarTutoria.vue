@@ -1,63 +1,245 @@
 <script setup>
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import SistemaLayout from './SistemaLayout.vue'
+import { requireSupabase } from '../lib/supabase'
 
+const supabase = requireSupabase()
 const navigateView = inject('navigateView', () => {})
-const reserved = ref(false)
-const selectedDate = ref('')
-const currentMonth = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-const weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
-const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-const currentYear = new Date().getFullYear()
-const years = Array.from({ length: 11 }, (_, index) => currentYear - 5 + index)
-const holidays = {
-  '2026-01-01': 'Año Nuevo', '2026-02-16': 'Carnaval', '2026-02-17': 'Carnaval', '2026-03-24': 'Día Nacional de la Memoria por la Verdad y la Justicia',
-  '2026-04-02': 'Día del Veterano y de los Caídos en la Guerra de Malvinas', '2026-04-03': 'Viernes Santo', '2026-05-01': 'Día del Trabajador',
-  '2026-05-25': 'Día de la Revolución de Mayo', '2026-06-15': 'Paso a la Inmortalidad del Gral. Martín Miguel de Güemes', '2026-06-20': 'Paso a la Inmortalidad del Gral. Manuel Belgrano',
-  '2026-07-09': 'Día de la Independencia', '2026-08-17': 'Paso a la Inmortalidad del Gral. José de San Martín', '2026-10-12': 'Día del Respeto a la Diversidad Cultural',
-  '2026-11-09': 'Feriado nacional especial', '2026-11-20': 'Día de la Soberanía Nacional', '2026-12-08': 'Inmaculada Concepción de María', '2026-12-25': 'Navidad',
-}
+const currentUser = inject('currentUser', null)
+const asignaciones = ref([])
+const estudiantes = ref([])
+const horariosDisponibles = ref([])
+const estudiantesSeleccionados = ref([])
+const cargando = ref(true)
+const guardando = ref(false)
+const error = ref('')
+const mensaje = ref('')
+const formulario = ref({ titulo: '', descripcion: '', materiaId: '', cursoId: '', fecha: '', horarioDisponibleId: '' })
 
-const monthLabel = computed(() => `${monthNames[currentMonth.value.getMonth()]} ${currentMonth.value.getFullYear()}`)
-const calendarDays = computed(() => {
-  const month = currentMonth.value
-  const first = new Date(month.getFullYear(), month.getMonth(), 1)
-  const start = (first.getDay() + 6) % 7
-  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
-  return Array.from({ length: 42 }, (_, index) => {
-    const number = index - start + 1
-    const date = number > 0 && number <= daysInMonth ? new Date(month.getFullYear(), month.getMonth(), number) : null
-    const key = dateKey(date)
-    return { number, date, holiday: date ? holidays[key] : '', past: date ? key < todayKey() : false }
-  })
+const materias = computed(() => {
+  const map = new Map()
+  for (const assignment of asignaciones.value) map.set(assignment.materia.id, assignment.materia)
+  return [...map.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 })
+const cursos = computed(() => {
+  const map = new Map()
+  for (const assignment of asignaciones.value) {
+    if (assignment.materia_id === formulario.value.materiaId) map.set(assignment.curso.id, assignment.curso)
+  }
+  return [...map.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+})
+const puedeCrear = computed(() => Boolean(
+  formulario.value.titulo.trim()
+  && formulario.value.materiaId
+  && formulario.value.cursoId
+  && esDiaHabil(formulario.value.fecha)
+  && formulario.value.horarioDisponibleId
+  && estudiantesSeleccionados.value.length
+  && !guardando.value,
+))
 
-function dateKey(date) {
-  if (!date) return ''
+function hoy() {
+  const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
-function todayKey() { return dateKey(new Date()) }
-function chooseDate(date) {
-  if (!date || holidays[dateKey(date)] || dateKey(date) < todayKey()) return
-  selectedDate.value = dateKey(date)
+
+function mostrarError(cause, fallback) {
+  if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(cause?.code)) {
+    return 'Falta actualizar la base de datos. Ejecutá supabase/schema.sql en el editor SQL de Supabase.'
+  }
+  return cause?.message || fallback
 }
-function shiftMonth(amount) { currentMonth.value = new Date(currentMonth.value.getFullYear(), currentMonth.value.getMonth() + amount, 1) }
-function selectMonth(event) { currentMonth.value = new Date(currentMonth.value.getFullYear(), Number(event.target.value), 1) }
-function selectYear(event) { currentMonth.value = new Date(Number(event.target.value), currentMonth.value.getMonth(), 1) }
-function reserve() { reserved.value = true }
+
+async function cargarDatos() {
+  cargando.value = true
+  error.value = ''
+  try {
+    const [assignmentsResult, schedulesResult] = await Promise.all([
+      supabase.from('asignaciones_docentes')
+        .select('materia_id, curso_id, materia:materias!inner(id, nombre, activo), curso:cursos!inner(id, nombre, anio, activo, es_nivel_fijo)')
+        .eq('docente_id', currentUser.value.id)
+        .eq('materia.activo', true)
+        .eq('curso.activo', true)
+        .eq('curso.es_nivel_fijo', true),
+      supabase.from('horarios_disponibles')
+        .select('id, hora_inicio, hora_fin')
+        .eq('activo', true)
+        .is('fecha', null)
+        .order('hora_inicio'),
+    ])
+    if (assignmentsResult.error) throw assignmentsResult.error
+    if (schedulesResult.error) throw schedulesResult.error
+    asignaciones.value = assignmentsResult.data ?? []
+    horariosDisponibles.value = schedulesResult.data ?? []
+  } catch (cause) {
+    error.value = mostrarError(cause, 'No se pudieron cargar tus opciones para crear tutorías.')
+  } finally {
+    cargando.value = false
+  }
+}
+
+async function cargarEstudiantes() {
+  estudiantes.value = []
+  estudiantesSeleccionados.value = []
+  if (!formulario.value.cursoId) return
+  const { data, error: queryError } = await supabase.from('estudiantes')
+    .select('id, nombre, apellido')
+    .eq('curso_id', formulario.value.cursoId)
+    .eq('activo', true)
+    .not('email', 'is', null)
+    .neq('email', '')
+    .order('apellido')
+    .order('nombre')
+  if (queryError) {
+    error.value = mostrarError(queryError, 'No se pudieron cargar los estudiantes.')
+    return
+  }
+  estudiantes.value = data ?? []
+}
+
+function cambiarMateria() {
+  formulario.value.cursoId = ''
+  estudiantes.value = []
+  estudiantesSeleccionados.value = []
+}
+
+function esDiaHabil(fecha) {
+  if (!fecha) return false
+  const dia = new Date(`${fecha}T12:00:00`).getDay()
+  return dia >= 1 && dia <= 5
+}
+
+function validarFecha() {
+  error.value = ''
+  if (formulario.value.fecha && !esDiaHabil(formulario.value.fecha)) {
+    formulario.value.fecha = ''
+    error.value = 'Elegí una fecha de lunes a viernes.'
+  }
+}
+
+function horarioLegible(horario) {
+  return `${horario.hora_inicio.slice(0, 5)}–${horario.hora_fin.slice(0, 5)}`
+}
+
+async function crearTutoria() {
+  error.value = ''
+  mensaje.value = ''
+  if (!puedeCrear.value) return
+
+  guardando.value = true
+  try {
+    const { data: tutoriaId, error: createError } = await supabase.rpc('create_tutoria_with_students', {
+      p_titulo: formulario.value.titulo,
+      p_descripcion: formulario.value.descripcion,
+      p_materia_id: formulario.value.materiaId,
+      p_curso_id: formulario.value.cursoId,
+      p_fecha: formulario.value.fecha,
+      p_horario_disponible_id: formulario.value.horarioDisponibleId,
+      p_estudiante_ids: estudiantesSeleccionados.value,
+    })
+    if (createError) throw createError
+    formulario.value = { titulo: '', descripcion: '', materiaId: '', cursoId: '', fecha: '', horarioDisponibleId: '' }
+    estudiantes.value = []
+    estudiantesSeleccionados.value = []
+
+    try {
+      const { data: resultadoEnvio, error: envioError } = await supabase.functions.invoke('send-tutoria-emails', {
+        body: { tutoria_id: tutoriaId },
+      })
+      if (envioError) throw envioError
+
+      const enviados = Number(resultadoEnvio?.sent || 0)
+      const fallidos = Number(resultadoEnvio?.failed || 0)
+      mensaje.value = `Tutoría #${tutoriaId} creada. Se enviaron ${enviados} aviso(s) por correo.`
+      if (fallidos) {
+        error.value = `${fallidos} aviso(s) no se pudieron enviar; Administración puede revisar y reintentarlos.`
+      } else if (!enviados) {
+        error.value = 'La tutoría se creó, pero no se encontraron avisos para enviar. Revisá la configuración en Administración.'
+      }
+    } catch (sendCause) {
+      mensaje.value = `Tutoría #${tutoriaId} creada.`
+      const detalleEnvio = sendCause instanceof Error && sendCause.message ? ` ${sendCause.message}` : ''
+      error.value = `No se pudo confirmar el envío de los correos. Revisá su estado en Administración.${detalleEnvio}`
+    }
+  } catch (cause) {
+    error.value = mostrarError(cause, 'No se pudo crear la tutoría.')
+  } finally {
+    guardando.value = false
+  }
+}
+
+onMounted(() => { void cargarDatos() })
 </script>
 
 <template>
-  <SistemaLayout breadcrumb="Espacio Curricular > Matemática > Reservar tutoría">
-    <section class="panel reservation-panel"><div class="reservation-heading"><div><span class="eyebrow">Nueva solicitud</span><h1>Reservar tutoría</h1><p class="muted">Elegí una fecha y horario para solicitar tu espacio.</p></div><span class="step-badge">Paso 1 de 2</span></div>
-      <form class="form reservation-form" @submit.prevent="reserve"><div class="form-row"><label>Estudiante<input value="Juan Pérez" /></label><label>Curso<select><option>5to año · 4° A</option><option>3er año · 3° B</option></select></label></div><div class="form-row"><label>Materia<input value="Matemática" /></label><label>Docente<select><option>María Becerra</option><option>Joaquín Pérez</option></select></label></div>
-        <div class="date-picker-wrap"><label>Fecha de la tutoría</label><div class="calendar-card"><div class="calendar-toolbar"><button type="button" class="calendar-arrow" aria-label="Mes anterior" @click="shiftMonth(-1)">‹</button><select class="calendar-select month-select" :value="currentMonth.getMonth()" aria-label="Seleccionar mes" @change="selectMonth"><option v-for="(month, index) in monthNames" :key="month" :value="index">{{ month }}</option></select><select class="calendar-select year-select" :value="currentMonth.getFullYear()" aria-label="Seleccionar año" @change="selectYear"><option v-for="year in years" :key="year" :value="year">{{ year }}</option></select><button type="button" class="calendar-arrow" aria-label="Mes siguiente" @click="shiftMonth(1)">›</button></div><div class="calendar-weekdays"><span v-for="day in weekdays" :key="day">{{ day }}</span></div><div class="calendar-grid"><button v-for="(day, index) in calendarDays" :key="index" type="button" class="calendar-day" :class="{ empty: !day.date, holiday: day.holiday, past: day.past, selected: selectedDate === dateKey(day.date) }" :title="day.holiday || (day.past ? 'Fecha pasada' : '')" :disabled="!day.date || day.holiday || day.past" @click="chooseDate(day.date)">{{ day.date ? day.number : '' }}</button></div><div class="calendar-legend"><span><i class="legend-dot holiday-dot"></i> Feriado</span><span><i class="legend-dot past-dot"></i> Fecha pasada</span><span><i class="legend-dot selected-dot"></i> Fecha elegida</span></div></div><p class="selected-date">{{ selectedDate ? `Fecha seleccionada: ${new Date(`${selectedDate}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })}` : 'Seleccioná un día disponible en el calendario.' }}</p></div>
-        <label>Horario<select><option>Miércoles · 7:30 a 8:20</option><option>Jueves · 15:30 a 16:30</option></select></label><label>Motivo<textarea placeholder="Recuperación de contenidos"></textarea></label><button class="btn primary" :disabled="!selectedDate">Confirmar reserva</button><div v-if="reserved" class="notice">Solicitud registrada y pendiente de confirmación. <button type="button" class="btn soft" @click="navigateView('mis-tutorias')">Ver mis tutorías</button></div>
+  <SistemaLayout breadcrumb="Tutorías > Crear">
+    <section class="panel reservation-panel">
+      <span class="eyebrow">Nueva tutoría</span>
+      <h1>Crear tutoría</h1>
+      <p v-if="error" class="notice warning" role="alert">{{ error }}</p>
+      <p v-if="mensaje" class="notice" role="status">{{ mensaje }}</p>
+      <p v-if="cargando" class="muted" role="status">Cargando tus asignaciones y horarios…</p>
+      <p v-else-if="!asignaciones.length" class="notice warning">No tenés cursos asignados. Pedile a Administración que cargue tus asignaciones.</p>
+      <form v-else class="form reservation-form" @submit.prevent="crearTutoria">
+        <p v-if="!horariosDisponibles.length" class="notice warning" role="status">
+          Todavía no hay horarios configurados. Administración debe agregar al menos uno; las fechas hábiles aparecen automáticamente.
+        </p>
+        <label>Nombre de la tutoría
+          <input v-model="formulario.titulo" maxlength="120" required placeholder="Ej.: Apoyo para el examen" />
+        </label>
+        <label>Descripción
+          <textarea v-model="formulario.descripcion" maxlength="1500" rows="3" placeholder="Contá brevemente qué se trabajará en la tutoría."></textarea>
+        </label>
+        <div class="form-row">
+          <label>Materia
+            <select v-model="formulario.materiaId" required @change="cambiarMateria">
+              <option disabled value="">Seleccioná una materia</option>
+              <option v-for="materia in materias" :key="materia.id" :value="materia.id">{{ materia.nombre }}</option>
+            </select>
+          </label>
+          <label>Curso
+            <select v-model="formulario.cursoId" required :disabled="!formulario.materiaId" @change="cargarEstudiantes">
+              <option disabled value="">Seleccioná un curso</option>
+              <option v-for="curso in cursos" :key="curso.id" :value="curso.id">{{ curso.nombre }}</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset class="student-picker" :disabled="!formulario.cursoId">
+          <legend>Estudiantes</legend>
+          <p v-if="formulario.cursoId && !estudiantes.length" class="muted">No hay estudiantes activos con correo registrado para este curso.</p>
+          <label v-for="estudiante in estudiantes" :key="estudiante.id" class="student-option">
+            <input v-model="estudiantesSeleccionados" type="checkbox" :value="estudiante.id" />
+            <span>{{ estudiante.apellido }}, {{ estudiante.nombre }}</span>
+          </label>
+          <span v-if="estudiantesSeleccionados.length" class="selection-count">
+            {{ estudiantesSeleccionados.length }} estudiante(s) seleccionado(s)
+          </span>
+        </fieldset>
+
+        <div class="form-row">
+          <label>Fecha de la tutoría
+            <input v-model="formulario.fecha" type="date" :min="hoy()" required @change="validarFecha" />
+          </label>
+          <label>Horario disponible
+            <select v-model="formulario.horarioDisponibleId" required :disabled="!horariosDisponibles.length">
+              <option disabled value="">Seleccioná un horario</option>
+              <option v-for="horario in horariosDisponibles" :key="horario.id" :value="horario.id">
+                {{ horarioLegible(horario) }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <p class="muted">Podés seleccionar cualquier día hábil futuro. Administración configura los horarios disponibles.</p>
+        <div class="actions">
+          <button class="btn primary" :disabled="!puedeCrear">{{ guardando ? 'Guardando…' : 'Crear tutoría' }}</button>
+          <button class="btn" type="button" @click="navigateView('mis-tutorias')">Ver mis tutorías</button>
+        </div>
       </form>
     </section>
   </SistemaLayout>
 </template>
 
 <style scoped>
-.reservation-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:24px}.eyebrow{color:#315fce;font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.reservation-heading h1{margin:7px 0 8px}.step-badge{padding:8px 12px;border-radius:999px;background:#edf3ff;color:#315fce;font-size:.8rem;font-weight:800;white-space:nowrap}.date-picker-wrap{display:grid;gap:9px}.calendar-card{max-width:450px;padding:18px;border:1px solid #e1e8f3;border-radius:18px;background:#fbfcff;box-shadow:0 10px 26px rgba(36,75,168,.06)}.calendar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:16px;color:#17233c}.calendar-select{border:1px solid #dce4ef;border-radius:8px;padding:7px 8px;background:#fff;color:#17233c;font-weight:750}.month-select{min-width:112px}.year-select{min-width:76px}.calendar-arrow{width:32px;height:32px;border:0;border-radius:9px;background:#edf3ff;color:#315fce;font-size:1.5rem;line-height:1}.calendar-weekdays,.calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.calendar-weekdays{margin-bottom:6px;color:#9aa8bc;font-size:.72rem;font-weight:800;text-align:center}.calendar-day{aspect-ratio:1;border:0;border-radius:9px;background:transparent;color:#53627a}.calendar-day:not(:disabled):hover{background:#e8efff;color:#315fce}.calendar-day.empty{pointer-events:none}.calendar-day.past{background:#eef1f5;color:#b5bdc9;text-decoration:line-through;cursor:not-allowed}.calendar-day.holiday{background:#fff0ef;color:#c05a54;text-decoration:line-through;cursor:not-allowed}.calendar-day.selected{background:#315fce;color:#fff;font-weight:800;box-shadow:0 5px 12px rgba(49,95,206,.25)}.calendar-legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px;color:#7c8aa0;font-size:.72rem}.calendar-legend span{display:inline-flex;align-items:center;gap:5px}.legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block}.holiday-dot{background:#e98982}.past-dot{background:#b5bdc9}.selected-dot{background:#315fce}.selected-date{color:#315fce;font-size:.9rem;font-weight:700}.reservation-form>.btn:disabled{opacity:.45;cursor:not-allowed}.reservation-panel{max-width:920px}@media(max-width:600px){.reservation-heading{flex-direction:column}.calendar-card{max-width:none}.calendar-toolbar{flex-wrap:wrap}.calendar-select{flex:1}}
+.reservation-panel{max-width:900px}.eyebrow{color:#315fce;font-size:.78rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.reservation-panel h1{margin:7px 0}.student-picker{display:grid;gap:8px;margin:0;padding:14px;border:1px solid #c8d0d6;border-radius:10px}.student-picker legend{padding:0 6px;font-weight:700;color:#40505a}.student-option{display:flex;align-items:center;gap:10px;font-weight:500}.student-option input{width:auto}.selection-count{color:#526579;font-size:.9rem}.form:disabled{opacity:.65}
 </style>

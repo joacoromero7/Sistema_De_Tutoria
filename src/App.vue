@@ -4,20 +4,34 @@ import Asistencias from './components/Asistencias.vue'
 import CambiarContrasena from './components/CambiarContrasena.vue'
 import Catalogos from './components/Catalogos.vue'
 import CerrarSesion from './components/CerrarSesion.vue'
+import Cursos from './components/Cursos.vue'
+import DetalleCurso from './components/DetalleCurso.vue'
+import DetalleTutoria from './components/DetalleTutoria.vue'
+import EditarPerfil from './components/EditarPerfil.vue'
 import Home from './components/Home.vue'
 import HorarioTutorias from './components/HorarioTutorias.vue'
 import InicioSesion from './components/InicioSesion.vue'
+import MisTutorias from './components/MisTutorias.vue'
+import Notificaciones from './components/Notificaciones.vue'
 import Perfil from './components/Perfil.vue'
 import RecuperarContrasena from './components/RecuperarContrasena.vue'
 import Registrarse from './components/Registrarse.vue'
+import ReservarTutoria from './components/ReservarTutoria.vue'
 import { supabase } from './lib/supabase'
 
 const views = {
   inicio: Home,
+  cursos: Cursos,
+  'detalle-curso': DetalleCurso,
   tutorias: HorarioTutorias,
+  'mis-tutorias': MisTutorias,
+  'detalle-tutoria': DetalleTutoria,
+  'reservar-tutoria': ReservarTutoria,
   asistencias: Asistencias,
   catalogos: Catalogos,
+  notificaciones: Notificaciones,
   perfil: Perfil,
+  'editar-perfil': EditarPerfil,
   'cambiar-contrasena': CambiarContrasena,
   'cerrar-sesion': CerrarSesion,
   'inicio-sesion': InicioSesion,
@@ -35,10 +49,17 @@ const roleLabels = {
 const allStaffRoles = Object.keys(roleLabels)
 const accessByView = {
   inicio: allStaffRoles,
-  tutorias: allStaffRoles,
-  asistencias: ['preceptor', 'coordinator', 'director', 'admin'],
+  cursos: allStaffRoles,
+  'detalle-curso': allStaffRoles,
+  tutorias: ['admin'],
+  'mis-tutorias': ['teacher'],
+  'detalle-tutoria': allStaffRoles,
+  'reservar-tutoria': ['teacher'],
+  asistencias: ['teacher', 'preceptor', 'coordinator', 'director', 'admin'],
   catalogos: ['admin'],
+  notificaciones: allStaffRoles,
   perfil: allStaffRoles,
+  'editar-perfil': allStaffRoles,
   'cambiar-contrasena': allStaffRoles,
   'cerrar-sesion': allStaffRoles,
 }
@@ -49,6 +70,10 @@ const currentRoleKey = ref('')
 const currentRole = computed(() => roleLabels[currentRoleKey.value] || '')
 const currentUser = ref(null)
 const currentProfile = ref(null)
+const selectedCourseId = ref('')
+const selectedTutoriaId = ref(null)
+const selectedTutoriaStudentId = ref(null)
+const selectedTutoriaReturnView = ref('')
 const authLoading = ref(Boolean(supabase))
 const profileError = ref('')
 let authSubscription
@@ -140,6 +165,16 @@ provide('currentRole', currentRole)
 provide('currentRoleKey', currentRoleKey)
 provide('currentUser', currentUser)
 provide('currentProfile', currentProfile)
+provide('selectedCourseId', selectedCourseId)
+provide('selectCourse', (id) => { selectedCourseId.value = id })
+provide('selectedTutoriaId', selectedTutoriaId)
+provide('selectedTutoriaStudentId', selectedTutoriaStudentId)
+provide('selectedTutoriaReturnView', selectedTutoriaReturnView)
+provide('selectTutoria', (id, studentId = null) => {
+  selectedTutoriaId.value = id
+  selectedTutoriaStudentId.value = studentId
+  selectedTutoriaReturnView.value = activeViewKey.value
+})
 
 onMounted(async () => {
   if (!supabase) {

@@ -4,20 +4,18 @@ import SistemaLayout from './SistemaLayout.vue'
 import { requireSupabase } from '../lib/supabase'
 
 const supabase = requireSupabase()
-const currentRoleKey = inject('currentRoleKey', '')
+const selectTutoria = inject('selectTutoria', () => {})
+const navigateView = inject('navigateView', () => {})
 const registros = ref([])
 const cargando = ref(true)
-const guardandoId = ref(null)
 const error = ref('')
-const mensaje = ref('')
 const busqueda = ref('')
 const filtroEstado = ref('')
-const isCoordination = computed(() => ['preceptor', 'coordinator', 'director', 'admin'].includes(currentRoleKey.value))
 
 const registrosFiltrados = computed(() => {
   const termino = busqueda.value.trim().toLocaleLowerCase('es-AR')
   return registros.value.filter((registro) => {
-    const estudiante = registro.tutoria?.estudiante
+    const estudiante = registro.estudiante
     const curso = registro.tutoria?.curso_info
     const materia = registro.tutoria?.materia_info
     const texto = [
@@ -25,22 +23,19 @@ const registrosFiltrados = computed(() => {
       estudiante?.apellido,
       curso?.nombre,
       curso?.anio,
-      materia?.nombre,
+      registro.tutoria?.titulo,
+      registro.tutoria?.descripcion,
+      materia?.nombre || registro.tutoria?.materia,
     ].some((valor) => String(valor ?? '').toLocaleLowerCase('es-AR').includes(termino))
     return (!termino || texto) && (!filtroEstado.value || registro.estado === filtroEstado.value)
-  }).sort((a, b) => {
-    const fechaA = a.tutoria?.fecha || ''
-    const fechaB = b.tutoria?.fecha || ''
-    return fechaB.localeCompare(fechaA)
-  })
+  }).sort((a, b) => (b.tutoria?.fecha || '').localeCompare(a.tutoria?.fecha || ''))
 })
 
 const faltasPorEstudiante = computed(() => {
   const porEstudiante = new Map()
   for (const registro of registros.value) {
-    if (registro.estado !== 'absent') continue
-    const estudiante = registro.tutoria?.estudiante
-    if (!estudiante) continue
+    if (registro.estado !== 'absent' || !registro.estudiante) continue
+    const estudiante = registro.estudiante
     const actual = porEstudiante.get(estudiante.id) || {
       id: estudiante.id,
       nombre: `${estudiante.apellido}, ${estudiante.nombre}`,
@@ -55,12 +50,7 @@ const faltasPorEstudiante = computed(() => {
 const totalFaltas = computed(() => registros.value.filter((registro) => registro.estado === 'absent').length)
 
 function estadoLabel(estado) {
-  return {
-    pending: 'Pendiente',
-    present: 'Presente',
-    absent: 'Ausente',
-    excused: 'Justificada',
-  }[estado] || estado
+  return { pending: 'Pendiente', present: 'Presente', absent: 'Ausente', excused: 'Justificada' }[estado] || estado
 }
 
 function fechaLegible(fecha) {
@@ -72,12 +62,17 @@ function fechaLegible(fecha) {
   })
 }
 
+function etiquetaCurso(curso) {
+  if (!curso) return '—'
+  return curso.anio === curso.nombre ? curso.nombre : `${curso.anio} · ${curso.nombre}`
+}
+
 function mensajeError(cause, alternativo) {
   if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(cause?.code)) {
     return 'Falta actualizar la base de datos. Ejecutá el contenido de supabase/schema.sql en el editor SQL de Supabase.'
   }
   if (cause?.code === '42501' || cause?.code === 'PGRST301') {
-    return 'Supabase rechazó el acceso. Solo Coordinación y Administración pueden registrar asistencias.'
+    return 'No tenés permisos para consultar estas asistencias.'
   }
   return cause?.message || alternativo
 }
@@ -88,11 +83,12 @@ async function cargarAsistencias() {
   try {
     const { data, error: consultaError } = await supabase
       .from('asistencias')
-      .select('tutoria_id, estado, updated_at, tutoria:tutorias!inner(id, fecha, hora_inicio, hora_fin, materia_info:materias(nombre), curso_info:cursos(nombre, anio), estudiante:estudiantes(id, nombre, apellido), docente:profiles!tutorias_docente_id_fkey(first_name, last_name))')
+      .select('tutoria_id, estudiante_id, estado, updated_at, estudiante:estudiantes!asistencias_estudiante_id_fkey(id, nombre, apellido), tutoria:tutorias!inner(id, fecha, hora_inicio, hora_fin, titulo, descripcion, materia, materia_info:materias(nombre), curso_info:cursos(nombre, anio), docente:profiles!tutorias_docente_id_fkey(first_name, last_name))')
       .order('updated_at', { ascending: false })
     if (consultaError) throw consultaError
     registros.value = (data ?? []).map((registro) => ({
       ...registro,
+      estudiante: Array.isArray(registro.estudiante) ? registro.estudiante[0] : registro.estudiante,
       tutoria: Array.isArray(registro.tutoria) ? registro.tutoria[0] : registro.tutoria,
     }))
   } catch (cause) {
@@ -102,30 +98,9 @@ async function cargarAsistencias() {
   }
 }
 
-async function actualizarEstado(registro, estado) {
-  if (!isCoordination.value) {
-    error.value = 'Solo Coordinación puede registrar o modificar asistencias.'
-    return
-  }
-  error.value = ''
-  mensaje.value = ''
-  guardandoId.value = registro.tutoria_id
-  try {
-    const { data, error: actualizacionError } = await supabase
-      .from('asistencias')
-      .update({ estado })
-      .eq('tutoria_id', registro.tutoria_id)
-      .select('tutoria_id')
-      .maybeSingle()
-    if (actualizacionError) throw actualizacionError
-    if (!data) throw new Error('No se actualizó la asistencia. Verificá que tu rol tenga permisos de Coordinación.')
-    registro.estado = estado
-    mensaje.value = 'Asistencia actualizada.'
-  } catch (cause) {
-    error.value = mensajeError(cause, 'No se pudo actualizar la asistencia.')
-  } finally {
-    guardandoId.value = null
-  }
+function verDetalle(registro) {
+  selectTutoria(registro.tutoria_id, registro.estudiante_id)
+  navigateView('detalle-tutoria')
 }
 
 onMounted(() => { void cargarAsistencias() })
@@ -135,11 +110,7 @@ onMounted(() => { void cargarAsistencias() })
   <SistemaLayout breadcrumb="Sistema > Asistencias">
     <section class="panel">
       <div class="page-heading">
-        <div>
-          <span class="eyebrow">Seguimiento institucional</span>
-          <h1>Asistencias y faltas</h1>
-          <p class="muted">Cada tutoría genera un registro pendiente. Las faltas cuentan solo cuando el estado es “Ausente”.</p>
-        </div>
+        <div><span class="eyebrow">Seguimiento institucional</span><h1>Asistencias y faltas</h1></div>
         <button class="btn" type="button" :disabled="cargando" @click="cargarAsistencias">Actualizar</button>
       </div>
 
@@ -148,7 +119,6 @@ onMounted(() => { void cargarAsistencias() })
         <article class="summary-card"><span>Estudiantes con faltas</span><strong>{{ faltasPorEstudiante.length }}</strong></article>
       </div>
 
-      <p v-if="mensaje" class="notice" role="status">{{ mensaje }}</p>
       <p v-if="error" class="notice warning" role="alert">{{ error }}</p>
 
       <section class="absence-summary" aria-labelledby="absence-heading">
@@ -181,29 +151,16 @@ onMounted(() => { void cargarAsistencias() })
       <p v-else-if="!registrosFiltrados.length" class="empty-state">No hay asistencias que coincidan con los filtros.</p>
       <div v-else class="table-wrap">
         <table class="table">
-          <thead><tr><th>Fecha</th><th>Estudiante</th><th>Curso</th><th>Materia</th><th>Docente</th><th>Asistencia</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Estudiante</th><th>Curso</th><th>Tutoría</th><th>Docente</th><th>Asistencia</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="registro in registrosFiltrados" :key="registro.tutoria_id">
-              <td>{{ fechaLegible(registro.tutoria?.fecha) }}</td>
-              <td>{{ registro.tutoria?.estudiante ? `${registro.tutoria.estudiante.apellido}, ${registro.tutoria.estudiante.nombre}` : '—' }}</td>
-              <td>{{ registro.tutoria?.curso_info?.anio }} · {{ registro.tutoria?.curso_info?.nombre }}</td>
-              <td>{{ registro.tutoria?.materia_info?.nombre || '—' }}</td>
+            <tr v-for="registro in registrosFiltrados" :key="`${registro.tutoria_id}-${registro.estudiante_id}`">
+              <td><button class="text-link" type="button" @click="verDetalle(registro)">{{ fechaLegible(registro.tutoria?.fecha) }}</button></td>
+              <td>{{ registro.estudiante ? `${registro.estudiante.apellido}, ${registro.estudiante.nombre}` : '—' }}</td>
+              <td>{{ etiquetaCurso(registro.tutoria?.curso_info) }}</td>
+              <td><strong>{{ registro.tutoria?.titulo || registro.tutoria?.materia_info?.nombre || registro.tutoria?.materia || '—' }}</strong><br><span class="muted">{{ registro.tutoria?.materia_info?.nombre || registro.tutoria?.materia || '—' }}</span></td>
               <td>{{ [registro.tutoria?.docente?.first_name, registro.tutoria?.docente?.last_name].filter(Boolean).join(' ') || '—' }}</td>
-              <td>
-                <select
-                  v-if="isCoordination"
-                  :value="registro.estado"
-                  :disabled="guardandoId === registro.tutoria_id"
-                  :aria-label="`Asistencia de ${registro.tutoria?.estudiante?.nombre || 'estudiante'}`"
-                  @change="actualizarEstado(registro, $event.target.value)"
-                >
-                  <option value="pending">Pendiente</option>
-                  <option value="present">Presente</option>
-                  <option value="absent">Ausente</option>
-                  <option value="excused">Justificada</option>
-                </select>
-                <span v-else class="status">{{ estadoLabel(registro.estado) }}</span>
-              </td>
+              <td><span class="status">{{ estadoLabel(registro.estado) }}</span></td>
+              <td><button class="btn" type="button" @click="verDetalle(registro)">Ver tutoría</button></td>
             </tr>
           </tbody>
         </table>
@@ -213,5 +170,5 @@ onMounted(() => { void cargarAsistencias() })
 </template>
 
 <style scoped>
-.page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.eyebrow{color:#315fce;font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.page-heading h1{margin:7px 0}.summary{display:flex;gap:14px;flex-wrap:wrap;margin:22px 0}.summary-card{display:grid;gap:8px;min-width:190px;padding:16px 20px;border:1px solid #e1e8f3;border-radius:14px;background:#fbfcff;color:#637386}.summary-card strong{font-size:1.6rem;color:#25364a}.absence-summary{max-width:620px;margin:20px 0;padding:16px;border:1px solid #e1e8f3;border-radius:14px}.absence-summary h2{margin:0 0 12px;font-size:1.05rem}.absence-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.absence-list li{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #edf0f4}.filters{display:grid;grid-template-columns:2fr 1fr;gap:16px;max-width:760px;margin:22px 0 12px}.table-wrap{overflow-x:auto}.empty-state{padding:18px;border-radius:12px;background:#f5f7fa;color:#65717a}.btn:disabled{opacity:.6;cursor:wait}@media(max-width:620px){.page-heading{flex-direction:column}.filters{grid-template-columns:1fr}}
+.page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.eyebrow{color:#315fce;font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.page-heading h1{margin:7px 0}.summary{display:flex;gap:14px;flex-wrap:wrap;margin:22px 0}.summary-card{display:grid;gap:8px;min-width:190px;padding:16px 20px;border:1px solid #e1e8f3;border-radius:14px;background:#fbfcff;color:#637386}.summary-card strong{font-size:1.6rem;color:#25364a}.absence-summary{max-width:620px;margin:20px 0;padding:16px;border:1px solid #e1e8f3;border-radius:14px}.absence-summary h2{margin:0 0 12px;font-size:1.05rem}.absence-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.absence-list li{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #edf0f4}.filters{display:grid;grid-template-columns:2fr 1fr;gap:16px;max-width:760px;margin:22px 0 12px}.table-wrap{overflow-x:auto}.empty-state{padding:18px;border-radius:12px;background:#f5f7fa;color:#65717a}.text-link{padding:0;border:0;background:transparent;color:#285f91;text-decoration:underline;font-weight:700}.btn:disabled{opacity:.6;cursor:wait}@media(max-width:620px){.page-heading{flex-direction:column}.filters{grid-template-columns:1fr}}
 </style>
